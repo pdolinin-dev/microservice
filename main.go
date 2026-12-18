@@ -22,7 +22,7 @@ import (
 	"highload-service/utils"
 )
 
-func newRouter(limiter *rate.Limiter, telemetry *metrics.Metrics, publish func(models.UserEvent)) *mux.Router {
+func newRouter(limit rate.Limit, burst int, telemetry *metrics.Metrics, publish func(models.UserEvent)) *mux.Router {
 	router := mux.NewRouter()
 	router.Use(telemetry.Middleware)
 	router.NotFoundHandler = telemetry.Middleware(http.NotFoundHandler())
@@ -35,7 +35,7 @@ func newRouter(limiter *rate.Limiter, telemetry *metrics.Metrics, publish func(m
 	}).Methods(http.MethodGet, http.MethodHead)
 
 	api := router.PathPrefix(handlers.APIPrefix).Subrouter()
-	api.Use(utils.RateLimit(limiter))
+	api.Use(utils.RateLimit(limit, burst))
 	handlers.NewUserHandler(services.NewUserService(), publish).RegisterRoutes(api)
 	return router
 }
@@ -79,7 +79,7 @@ func run(logger *slog.Logger) error {
 
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           newRouter(rate.NewLimiter(rate.Limit(rps), burst), telemetry, publish),
+		Handler:           newRouter(rate.Limit(rps), burst, telemetry, publish),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
