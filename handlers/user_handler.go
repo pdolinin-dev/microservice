@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gorilla/mux"
 
@@ -15,16 +16,18 @@ import (
 )
 
 const (
-	usersPath   = "/api/users"
+	APIPrefix   = "/api"
+	usersPath   = "/users"
 	maxUserBody = 16 << 10
 )
 
 type UserHandler struct {
-	users *services.UserService
+	users   *services.UserService
+	publish func(models.UserEvent)
 }
 
-func NewUserHandler(users *services.UserService) *UserHandler {
-	return &UserHandler{users: users}
+func NewUserHandler(users *services.UserService, publish func(models.UserEvent)) *UserHandler {
+	return &UserHandler{users: users, publish: publish}
 }
 
 func (h *UserHandler) RegisterRoutes(router *mux.Router) {
@@ -64,7 +67,8 @@ func (h *UserHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeUserError(w, err)
 		return
 	}
-	w.Header().Set("Location", usersPath+"/"+strconv.Itoa(user.ID))
+	h.publishEvent("CREATE", user.ID)
+	w.Header().Set("Location", APIPrefix+usersPath+"/"+strconv.Itoa(user.ID))
 	writeJSON(w, http.StatusCreated, user)
 }
 
@@ -83,6 +87,7 @@ func (h *UserHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeUserError(w, err)
 		return
 	}
+	h.publishEvent("UPDATE", user.ID)
 	writeJSON(w, http.StatusOK, user)
 }
 
@@ -96,7 +101,14 @@ func (h *UserHandler) delete(w http.ResponseWriter, r *http.Request) {
 		writeUserError(w, err)
 		return
 	}
+	h.publishEvent("DELETE", id)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *UserHandler) publishEvent(action string, id int) {
+	if h.publish != nil {
+		h.publish(models.UserEvent{Action: action, UserID: id, OccurredAt: time.Now().UTC()})
+	}
 }
 
 func readUserID(w http.ResponseWriter, r *http.Request) (int, bool) {
